@@ -1,0 +1,94 @@
+name: Release Status-Agent
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            family: linux
+          - os: macos-14
+            family: darwin
+          - os: windows-latest
+            family: windows
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch Zig for Linux cross-build
+        if: matrix.family == 'linux'
+        run: node scripts/fetch-zig.mjs
+
+      - name: Build native platform artifacts
+        run: node scripts/build-agent.mjs --current
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: status-agent-${{ matrix.family }}
+          path: |
+            dist/status-agent-*-${{ matrix.family == 'linux' && 'linux-*' || matrix.family == 'darwin' && 'darwin-*' || 'windows-*' }}
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: status-agent-*
+          path: dist
+          merge-multiple: true
+
+      - name: Generate release manifest
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/release-manifest.mjs dist
+
+      - name: Publish release and assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Status-Agent ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/status-agent-*
+            dist/manifest.json
