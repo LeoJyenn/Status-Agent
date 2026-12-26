@@ -1,0 +1,20 @@
+{
+  "name": "status-agent",
+  "author": "LeoJyenn",
+  "license": "MIT",
+  "homepage": "https://github.com/LeoJyenn/Status-Agent",
+  "repository": { "type": "git", "url": "https://github.com/LeoJyenn/Status-Agent.git" },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-agent.mjs",
+    "fetch:zig": "node scripts/fetch-zig.mjs",
+    "manifest:merge": "node scripts/merge-agent-manifest.mjs",
+    "manifest:validate": "node scripts/validate-agent-manifest.mjs",
+    "test": "cargo test --locked --all-targets -- --test-threads=1 && npm run test:cli && npm run test:manifest && npm run test:windows && npm run test:installer",
+    "test:cli": "node tests/agent-cli.test.mjs",
+    "test:manifest": "node tests/agent-manifest.test.mjs",
+    "test:installer": "node tests/install-script.test.mjs && node tests/install-script-execution.test.mjs && node tests/openrc-installer.test.mjs && node tests/service-installer.test.mjs",
+    "test:windows": "node tests/windows-update.test.mjs && node tests/windows-restart.test.mjs"
+  }
+}
