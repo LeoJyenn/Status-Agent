@@ -20,9 +20,12 @@
 | --- | --- | --- |
 | Linux | x86_64 | `status-agent-<版本>-linux-x86_64` |
 | Linux | aarch64 | `status-agent-<版本>-linux-aarch64` |
+| Linux | ARMv7 (armv7l, hard-float) | `status-agent-<版本>-linux-armv7` |
 | macOS | x86_64 | `status-agent-<版本>-darwin-x86_64` |
 | macOS | aarch64 | `status-agent-<版本>-darwin-aarch64` |
 | Windows | x86_64 | `status-agent-<版本>-windows-x86_64.exe` |
+
+Cortex-A7（例如 Hi3798MV100）上的 32 位 Linux 使用普通 Linux 安装命令。安装器会将 `armv7l`、`armv7` 和 `armhf` 识别为 `linux-armv7`。此静态 musl 版本要求小端 ARMv7 硬浮点，不适用于 ARMv6 或仅支持软浮点的处理器。在装有 Rustup 和 Node.js 的 x86_64 Linux 上，依次运行 `npm run fetch:zig` 和 `npm run build -- linux-armv7` 即可交叉编译（`armv7-unknown-linux-musleabihf`）。
 
 Linux / macOS：
 
@@ -184,6 +187,8 @@ Unix Socket 使用绝对路径，例如 `/var/run/docker.sock` 或展开后的 `
 ## 更新与卸载
 
 ### 更新
+
+**首次发布 ARMv7 时**，先更新面板，再发布包含六个平台的清单。即使是 x86_64 上的旧版探针，只要清单中有未知平台，也会拒绝整份清单。这类机器需要先使用相同服务名和安装目录重新运行一次最新安装脚本，之后即可恢复自动更新。
 
 ```sh
 pa update

@@ -20,9 +20,12 @@ The target machine needs access to `raw.githubusercontent.com` and GitHub downlo
 | --- | --- | --- |
 | Linux | x86_64 | `status-agent-<version>-linux-x86_64` |
 | Linux | aarch64 | `status-agent-<version>-linux-aarch64` |
+| Linux | ARMv7 (armv7l, hard-float) | `status-agent-<version>-linux-armv7` |
 | macOS | x86_64 | `status-agent-<version>-darwin-x86_64` |
 | macOS | aarch64 | `status-agent-<version>-darwin-aarch64` |
 | Windows | x86_64 | `status-agent-<version>-windows-x86_64.exe` |
+
+For 32-bit Linux on Cortex-A7 (e.g. Hi3798MV100), use the ordinary Linux command. The installer maps `armv7l`, `armv7` and `armhf` to `linux-armv7`. This static musl build requires little-endian ARMv7 hard-float; it is not for ARMv6 or soft-float CPUs. To cross-build on x86_64 Linux with Rustup and Node.js, run `npm run fetch:zig`, then `npm run build -- linux-armv7` (`armv7-unknown-linux-musleabihf`).
 
 Linux and macOS:
 
@@ -184,6 +187,8 @@ A saved remote version is not proof it was applied. Wait for the Agent report th
 ## Update and uninstall
 
 ### Update
+
+**First ARMv7 release:** Update the panel before publishing the six-platform manifest. Older Agent updaters reject any manifest containing an unknown platform, even on x86_64. For those installations, rerun the latest installer with the same service name and install directory once before resuming automatic updates.
 
 ```sh
 pa update

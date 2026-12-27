@@ -159,7 +159,7 @@ pub fn auto_update_supported(cfg: &Config) -> bool {
     true
 }
 
-fn valid_revision(revision: &str) -> bool {
+pub(crate) fn valid_revision(revision: &str) -> bool {
     revision.len() == 32
         && revision
             .bytes()
@@ -230,6 +230,7 @@ impl Reconfiguration {
 }
 
 pub struct SyncState {
+    keepalive: crate::keepalive::Controller,
     revision: Option<String>,
     error: Option<String>,
     pub(crate) direct: crate::direct::Shared,
@@ -251,6 +252,7 @@ impl SyncState {
             revision,
             error: None,
             direct: crate::direct::Shared::default(),
+            keepalive: crate::keepalive::Controller::new(cfg),
         }
     }
 
@@ -266,6 +268,7 @@ impl SyncState {
             monitor_targets_version: targets.monitor_targets_version,
             report: json!({
                 "revision": self.revision,
+                "keepalive": cfg.allow_commands.then(|| self.keepalive.report()),
                 "config": RuntimeConfig::current(cfg),
                 "installation": {
                     "service_tier": cfg.service_tier,
@@ -301,8 +304,17 @@ impl SyncState {
         signals: &mpsc::Sender<Signal>,
     ) -> Result<bool> {
         let mut reply = self.exchange(client, cfg).await?;
+        let keepalive_changed = cfg.allow_commands && self.keepalive.apply(reply.keepalive_allowed, reply.keepalive.take());
         let targets_changed = self.apply_targets(&mut reply)?;
         let Some(desired) = reply.runtime_config else {
+            if keepalive_changed {
+                // Acknowledge without cancelling unrelated direct probes. Never
+                // recursively issue another exchange if the desired state races us.
+                if let Ok(mut ack) = self.exchange(client, cfg).await {
+                    if ack.keepalive_allowed == Some(false) { self.keepalive.apply(Some(false), None); }
+                    return Ok(self.apply_targets(&mut ack)? || targets_changed);
+                }
+            }
             return Ok(targets_changed);
         };
         let outcome = async {
@@ -328,7 +340,10 @@ impl SyncState {
             .err()
             .map(|error| format!("{error:#}").chars().take(256).collect());
         match self.exchange(client, cfg).await {
-            Ok(mut reply) => { self.apply_targets(&mut reply)?; }
+            Ok(mut reply) => {
+                if reply.keepalive_allowed == Some(false) { self.keepalive.apply(Some(false), None); }
+                self.apply_targets(&mut reply)?;
+            }
             Err(error) => tracing::warn!(error = %crate::retry::describe(&error), "configuration acknowledgement failed"),
         }
         outcome.map(|()| true)
@@ -342,6 +357,8 @@ struct Desired {
 }
 #[derive(Deserialize)]
 struct Reply {
+    keepalive_allowed: Option<bool>,
+    keepalive: Option<crate::keepalive::Desired>,
     runtime_config: Option<Desired>,
     #[serde(flatten)]
     targets: crate::direct::TargetUpdate,

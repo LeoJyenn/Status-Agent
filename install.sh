@@ -164,11 +164,11 @@ ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64|amd64) ARCH="x86_64" ;;
   aarch64|arm64) ARCH="aarch64" ;;
-  # 32-bit ARM and i686 have no prebuilt probe. Saying so here is better than
-  # requesting a file that cannot exist.
-  # 32 位 ARM 和 i686 没有预构建 Agent；在这里提示，而不是请求不存在的文件。
+  armv7l|armv7|armhf)
+    [ "$OS" = linux ] || die "unsupported platform: $OS/$ARCH"
+    ARCH="armv7" ;;
   *) die "unsupported architecture: $ARCH
-Prebuilt probes exist for x86_64 and aarch64. To use another, build one with
+Prebuilt probes exist for x86_64, aarch64 and Linux ARMv7 hard-float. To use another, build one with
 'npm run build' in the status-agent repository and host the binary yourself." ;;
 esac
 DETECTED_PLATFORM="$OS-$ARCH"

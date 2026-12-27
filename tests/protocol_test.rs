@@ -111,6 +111,7 @@ fn basic_report_carries_the_transport() {
                 "commands",
                 "config_v1",
                 "telemetry_config_v1",
+                "cpu_keepalive_v1",
                 "probe_icmp",
                 "direct_latency_v1",
                 "direct_monitor_probe_v1"
@@ -136,6 +137,7 @@ fn basic_report_carries_the_transport() {
                 "commands",
                 "config_v1",
                 "telemetry_config_v1",
+                "cpu_keepalive_v1",
                 "direct_latency_v1",
                 "direct_monitor_probe_v1"
             ])

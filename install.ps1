@@ -104,7 +104,7 @@ if (-not $Token) { Die "an Agent token is required" }
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 switch ($arch) {
   'AMD64' { $archKey = 'x86_64' }
-  'ARM64' { Die "unsupported platform windows/arm64; supported: linux/x86_64, linux/aarch64, windows/x86_64, darwin/x86_64, darwin/aarch64" }
+  'ARM64' { Die "unsupported platform windows/arm64; supported: linux/x86_64, linux/aarch64, linux/armv7, windows/x86_64, darwin/x86_64, darwin/aarch64" }
   default { Die "unsupported architecture: $arch" }
 }
 $detectedPlatform = "windows-$archKey"

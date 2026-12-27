@@ -11,13 +11,13 @@ import { spawnSync } from 'node:child_process';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = mkdtempSync(join(tmpdir(), 'uptime-status-manifest-'));
 const targets = [
-  ['linux-x86_64', ''], ['linux-aarch64', ''], ['windows-x86_64', '.exe'],
+  ['linux-x86_64', ''], ['linux-aarch64', ''], ['linux-armv7', ''], ['windows-x86_64', '.exe'],
   ['darwin-x86_64', ''], ['darwin-aarch64', ''],
 ];
 const version = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)[1];
 
-function run(script, path = temp) {
-  return spawnSync(process.execPath, [join(root, 'scripts', script), path], { encoding: 'utf8' });
+function run(script, path = temp, env = process.env) {
+  return spawnSync(process.execPath, [join(root, 'scripts', script), path], { encoding: 'utf8', env });
 }
 
 try {
@@ -37,12 +37,21 @@ try {
   const valid = run('validate-agent-manifest.mjs', manifestPath);
   assert.equal(valid.status, 0, valid.stderr);
 
-  const corruptFile = join(temp, manifest.platforms[0].file);
+  const { repository } = JSON.parse(readFileSync(join(root, 'release-repository.json'), 'utf8'));
+  const tag = `v${version}`;
+  const release = run('release-manifest.mjs', temp, { ...process.env, RELEASE_TAG: tag, GITHUB_REPOSITORY: repository });
+  assert.equal(release.status, 0, release.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(manifestPath, 'utf8')), { ...manifest, tag, repository });
+  assert.equal(run('validate-agent-manifest.mjs', manifestPath).status, 0);
+
+  const arm = manifest.platforms.find((entry) => entry.key === 'linux-armv7');
+  assert.equal(arm.file, `status-agent-${version}-linux-armv7`);
+  const corruptFile = join(temp, arm.file);
   writeFileSync(corruptFile, 'truncated');
   const truncated = run('validate-agent-manifest.mjs', manifestPath);
   assert.equal(truncated.status, 1);
   assert.match(truncated.stderr, /size or SHA-256 mismatch/);
-  writeFileSync(corruptFile, `fixture:${manifest.platforms[0].key}`);
+  writeFileSync(corruptFile, `fixture:${arm.key}`);
 
   manifest.platforms[0].key = 'windows-x86_64';
   writeFileSync(join(temp, 'manifest.json'), JSON.stringify(manifest));

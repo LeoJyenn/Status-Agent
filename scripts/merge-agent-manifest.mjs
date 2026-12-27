@@ -3,20 +3,14 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TARGETS } from './agent-targets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = resolve(process.argv[2] ?? join(root, 'dist'));
 const version = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^\"]+)"/m)?.[1];
-const targets = [
-  ['linux-x86_64', ''],
-  ['linux-aarch64', ''],
-  ['windows-x86_64', '.exe'],
-  ['darwin-x86_64', ''],
-  ['darwin-aarch64', ''],
-];
 
 if (!version) throw new Error('Cargo.toml has no Agent version');
-const platforms = targets.map(([key, ext]) => {
+const platforms = TARGETS.map(({ key, ext }) => {
   const file = `status-agent-${version}-${key}${ext}`;
   const path = join(dir, file);
   if (!existsSync(path)) throw new Error(`missing matrix artifact ${file}`);

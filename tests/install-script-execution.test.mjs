@@ -122,12 +122,12 @@ curl() {
   fi
   [ "$#" -eq 4 ] && [ "$1" = -fsSL ] && [ "$3" = -o ] || return 2
   case "$2" in
-    https://github.com/${repository}/releases/download/v0.2.0/status-agent-0.2.0-linux-x86_64) cp "$FIXTURE_BINARY" "$4" ;;
+    https://github.com/${repository}/releases/download/v0.2.0/status-agent-0.2.0-"\${FIXTURE_PLATFORM:-linux-x86_64}") cp "$FIXTURE_BINARY" "$4" ;;
     https://github.com/${repository}/releases/latest/download/manifest.json) cp "$FIXTURE_MANIFEST" "$4" ;;
     *) return 2 ;;
   esac
 }
-uname() { case "$1" in -s) printf 'Linux\\n' ;; -m) printf 'x86_64\\n' ;; *) return 2 ;; esac; }
+uname() { case "$1" in -s) printf 'Linux\\n' ;; -m) printf '%s\\n' "\${FIXTURE_ARCH:-x86_64}" ;; *) return 2 ;; esac; }
 id() { case "$1" in -u) printf '1001\\n' ;; -un) printf 'fixture\\n' ;; *) return 2 ;; esac; }
 mktemp() { if [ "$#" -eq 0 ]; then command mktemp "$FIXTURE_TMP/download.XXXXXX"; else command mktemp "$@"; fi; }
 cp() {
@@ -182,7 +182,8 @@ for name in curl systemctl supervisorctl crontab launchctl nohup docker ps; do
   [ "$(command -v "$name")" = "$name" ] || exit 90
 done
 PATH="${shellRoot}/stubs:$PATH"
-set -- --endpoint https://host.test --token fixture-token --platform linux-x86_64 --mode docker --service-name fixture-agent --no-register-command
+set -- --endpoint https://host.test --token fixture-token --mode docker --service-name fixture-agent --no-register-command
+if [ -z "\${FIXTURE_ARCH:-}" ]; then set -- "$@" --platform linux-x86_64; fi
 if [ -n "\${FIXTURE_INSTALL:-}" ]; then set -- "$@" --install-dir "$FIXTURE_INSTALL"; fi
 if [ "\${FIXTURE_UNINSTALL:-0}" = 1 ]; then set -- "$@" --uninstall; fi
 . "$FIXTURE_INSTALLER"
@@ -210,7 +211,7 @@ if [ "\${FIXTURE_UNINSTALL:-0}" = 1 ]; then set -- "$@" --uninstall; fi
 
   // recovery-* seeds interrupted transactions; the download stub checks restoration before serving files.
   // recovery-* 预置未完成事务，下载桩先检查旧配置和二进制已恢复。
-  for (const name of ['bad-hash', 'success', 'binary-move-failure', 'backup-failure', 'recovery-bad-hash', 'recovery-success', 'recovery-after-both']) {
+  for (const name of ['bad-hash', 'success', 'armv7-success', 'binary-move-failure', 'backup-failure', 'recovery-bad-hash', 'recovery-success', 'recovery-after-both']) {
     const validHash = !name.includes('bad-hash');
     const recovery = name.startsWith('recovery-');
     const fixture = join(root, name);
@@ -242,10 +243,18 @@ if [ "\${FIXTURE_UNINSTALL:-0}" = 1 ]; then set -- "$@" --uninstall; fi
       writeFileSync(join(cfgDir, 'config.json'), JSON.stringify({ endpoint: 'https://new.test', token: 'new-token' }));
       if (name === 'recovery-after-both') writeFileSync(join(binDir, 'status-agent'), agent);
     }
-    writeFileSync(manifest, JSON.stringify(releaseManifest('linux-x86_64', agent, validHash ? sha256(agent) : '0'.repeat(64))));
+    const platform = name === 'armv7-success' ? 'linux-armv7' : 'linux-x86_64';
+    writeFileSync(manifest, JSON.stringify(releaseManifest(platform, agent, validHash ? sha256(agent) : '0'.repeat(64))));
     assertFixtureDirectory(fixture);
     assertFixtureDirectory(install);
     const env = { ...process.env, HOME: `${shellRoot}/${name}`, XDG_CONFIG_HOME: `${shellRoot}/${name}/xdg`, TEMP: fixture, TMP: fixture, TMPDIR: `${shellRoot}/${name}`, FIXTURE_TMP: `${shellRoot}/${name}`, FIXTURE_INSTALL: `${shellRoot}/${name}/install`, FIXTURE_BINARY: `${shellRoot}/fixture-agent`, FIXTURE_MANIFEST: `${shellRoot}/manifest.json`, FIXTURE_INSTALLER: `${shellRoot}/install.sh`, FIXTURE_AGENT_LOG: `${shellRoot}/${name}/agent.log`, FIXTURE_SERVICE_LOG: `${shellRoot}/${name}/services.log`, FIXTURE_FAIL_BINARY_MOVE: name === 'binary-move-failure' ? '1' : '0', FIXTURE_FAIL_BACKUP: name === 'backup-failure' ? '1' : '0', FIXTURE_CHECK_RECOVERY: recovery ? '1' : '0', FIXTURE_OLD_CONFIG: `${shellRoot}/${name}/expected-config`, FIXTURE_OLD_BINARY: `${shellRoot}/${name}/expected-binary` };
+    if (name === 'armv7-success') {
+      env.FIXTURE_ARCH = 'armv7l';
+      env.FIXTURE_PLATFORM = platform;
+      const older = run('sh', [wrapper], { env: { ...env, FIXTURE_ARCH: 'armv6l' } });
+      assert.notEqual(older.status, 0);
+      assert.match(older.stderr, /unsupported architecture: armv6l/);
+    }
     const result = run('sh', [wrapper], { env });
     const serviceLogPath = join(fixture, 'services.log');
     const serviceLog = existsSync(serviceLogPath) ? readFileSync(serviceLogPath, 'utf8') : '';

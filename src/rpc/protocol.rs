@@ -36,6 +36,7 @@ pub fn build_basic_report(
         "config_v1",
         "telemetry_config_v1",
     ];
+    if cfg.allow_commands { capabilities.push("cpu_keepalive_v1"); }
     if cfg.allow_probes && crate::probe_network::supports_icmp() {
         capabilities.push("probe_icmp");
     }
@@ -241,7 +242,11 @@ fn distro_name() -> Option<String> {
 }
 
 fn arch_name() -> String {
-    std::env::consts::ARCH.to_string()
+    if cfg!(agent_armv7) {
+        "armv7".to_string()
+    } else {
+        std::env::consts::ARCH.to_string()
+    }
 }
 
 fn kernel_version() -> String {
@@ -315,6 +320,7 @@ mod tests {
                 assert_eq!(names.contains(&json!("direct_latency_v1")), allow_probes);
                 assert_eq!(names.contains(&json!("direct_monitor_probe_v1")), allow_probes);
                 assert_eq!(names.contains(&json!("commands")), allow_commands);
+                assert_eq!(names.contains(&json!("cpu_keepalive_v1")), allow_commands);
                 assert_eq!(
                     names
                         .iter()

@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TARGETS } from './agent-targets.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = resolve(process.argv[2] ?? join(root, 'dist', 'manifest.json'));
 const version = readFileSync(join(root, 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^\"]+)"/m)?.[1];
-const allowed = new Set(['linux-x86_64', 'linux-aarch64', 'windows-x86_64', 'darwin-x86_64', 'darwin-aarch64']);
+const allowed = new Map(TARGETS.map(({ key, ext }) => [key, ext]));
 
 function fail(message) {
   console.error(message);
@@ -28,7 +29,7 @@ if (!version || manifest.version !== version || !Array.isArray(manifest.platform
 const dir = dirname(manifestPath);
 const seen = new Set();
 for (const entry of manifest.platforms) {
-  const ext = entry.key === 'windows-x86_64' ? '.exe' : '';
+  const ext = allowed.get(entry.key);
   const expectedFile = `status-agent-${version}-${entry.key}${ext}`;
   if (!allowed.has(entry.key) || seen.has(entry.key) || entry.file !== expectedFile || entry.version !== manifest.version ||
       !Number.isSafeInteger(entry.size) || entry.size <= 0 || !/^[a-f0-9]{64}$/.test(entry.sha256)) {

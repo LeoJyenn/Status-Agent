@@ -8,16 +8,13 @@
  * whole cross-compilation story - no per-arch musl-gcc packages, no Docker
  * build container, no SDK per target.
  *
- * Only needed when building Linux probes from a non-Linux host. On Linux CI
- * the system gcc handles it, and `scripts/build-agent.mjs` says so and skips
- * this.
+ * Needed for cross-architecture builds, including ARMv7 on Linux x86_64.
  *
  * Usage: node scripts/fetch-zig.mjs [--force]
  *
  * 将 Zig 下载到 .tools/，供探针交叉编译。Zig 提供支持 musl 的 clang 和 lld，
  * 供 rustls 下的 ring 在其他架构编译汇编；探针其他部分没有 C，因此无需逐架构 musl-gcc、
- * Docker 构建容器或每个目标的 SDK。仅非 Linux 主机构建 Linux 探针需要此工具；
- * Linux CI 使用系统 gcc，scripts/build-agent.mjs 会检测并跳过下载。
+ * Docker 构建容器或每个目标的 SDK。跨架构编译（包括 Linux x86_64 上的 ARMv7）时需要此工具。
  * 用法：node scripts/fetch-zig.mjs [--force]。
  */
 
@@ -42,7 +39,7 @@ const ZIG_DIR = join(TOOLS, 'zig');
  */
 const ZIG_VERSION = '0.13.0';
 
-/** No Windows ARM64 or 32-bit hosts: the probe build is x64/arm64 only. / 不支持 Windows ARM64 或 32 位主机；探针只构建 x64/arm64。 */
+/** Host architecture, not the Agent target. / 此处指构建主机架构，而非探针目标。 */
 function zigArchive() {
   const platform = process.platform;
   const arch = process.arch;
@@ -136,6 +133,6 @@ async function main() {
 main().catch((e) => {
   console.error(`\nfailed: ${e.message}`);
   console.error('The Linux probe cannot be cross-compiled without a C toolchain.');
-  console.error('On a Linux host the system gcc is enough and this step is unnecessary.');
+  console.error('For Linux cross-builds you can also set $ZIG to an existing Zig executable.');
   process.exit(1);
 });

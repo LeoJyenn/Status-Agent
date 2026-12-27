@@ -163,6 +163,7 @@ fn plan_for(installation: &Installation) -> Result<Plan> {
     let mut files = vec![
         executable.clone(),
         config.clone(),
+        crate::keepalive::path(&config),
         metadata_path(&config),
         marker_path(&config),
         executable.with_extension("previous"),

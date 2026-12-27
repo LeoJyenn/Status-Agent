@@ -7,6 +7,7 @@ pub mod cli;
 pub mod management;
 pub mod config;
 mod storage;
+mod keepalive;
 pub mod probes;
 pub mod probe_addons;
 pub mod probe_network;

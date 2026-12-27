@@ -338,7 +338,7 @@ fn fetch_manifest(budget: &UpdateBudget) -> Result<(String, ureq::Agent, Manifes
     anyhow::ensure!(tag_version == version && manifest.repository == repository && !manifest.platforms.is_empty(), "release manifest identity mismatch");
     let mut seen = std::collections::HashSet::new();
     for release in &manifest.platforms {
-        anyhow::ensure!(["linux-x86_64", "linux-aarch64", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"].contains(&release.key.as_str()) && seen.insert(&release.key), "invalid release platform");
+        anyhow::ensure!(["linux-x86_64", "linux-aarch64", "linux-armv7", "windows-x86_64", "darwin-x86_64", "darwin-aarch64"].contains(&release.key.as_str()) && seen.insert(&release.key), "invalid release platform");
         validate_release(release, version, &release.key)?;
     }
     Ok((repository, client, manifest))
@@ -353,6 +353,8 @@ fn platform_key() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => "linux-x86_64",
         ("linux", "aarch64") => "linux-aarch64",
+        #[cfg(agent_armv7)]
+        ("linux", "arm") => "linux-armv7",
         ("macos", "x86_64") => "darwin-x86_64",
         ("macos", "aarch64") => "darwin-aarch64",
         ("windows", "x86_64") => "windows-x86_64",
@@ -720,6 +722,14 @@ mod tests {
         };
         assert!(validate_release(&release, "0.2.0", "linux-x86_64").is_err());
         assert!(validate_release(&release, "0.2.0", "linux-aarch64").is_ok());
+        let armv7 = Release {
+            key: "linux-armv7".into(),
+            file: "status-agent-0.2.0-linux-armv7".into(),
+            ..release
+        };
+        assert!(validate_release(&armv7, "0.2.0", "linux-armv7").is_ok());
+        assert!(validate_release(&armv7, "0.2.0", "linux-aarch64").is_err());
+        assert_eq!(platform_key() == "linux-armv7", cfg!(agent_armv7));
     }
 
     #[test]

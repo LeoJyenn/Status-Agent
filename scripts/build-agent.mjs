@@ -2,7 +2,7 @@
 /**
  * 构建选定平台的本地 Agent 制品和清单，默认写入 dist/。
  * Build local Agent artifacts and a manifest for selected platforms, defaulting to dist/.
- * 这不是站点的 Release 下载来源；可用参数见下方 TARGETS，--current 按主机系统筛选。
+ * 这不是站点的 Release 下载来源；可用参数见 agent-targets.mjs，--current 按主机系统筛选。
  * These files are not the site’s release download source; TARGETS lists platform keys and --current filters by host OS.
  */
 
@@ -11,32 +11,13 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TARGETS } from './agent-targets.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const AGENT_DIR = ROOT;
 const OUT_DIR = resolve(process.env.AGENT_OUT_DIR ?? join(ROOT, 'dist'));
 const TARGET_DIR = resolve(AGENT_DIR, process.env.CARGO_TARGET_DIR ?? 'target');
 const PACKAGE_VERSION = readFileSync(join(AGENT_DIR, 'Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1] ?? 'unknown';
-
-/**
- * The matrix. `key` is the installer-facing name; `triple` is the Rust target.
- *
- * Windows and macOS are built natively only when running on that host - cargo
- * cannot cross-compile to them without the platform SDK, which is a much
- * heavier dependency than the Zig linker the Linux targets need. So on a
- * Linux CI runner the matrix produces the Linux artifacts and skips the rest
- * with a printed note, rather than failing the whole build.
- * 构建矩阵中的 key 面向安装器，triple 是 Rust 目标。Windows 和 macOS 需要各自的 SDK，
- * 其依赖比 Linux 目标使用的 Zig 链接器重，因此仅在对应主机上原生构建。
- * Linux CI 会构建 Linux 制品，跳过其他平台并输出提示，而非使整个构建失败。
- */
-const TARGETS = [
-  { key: 'linux-x86_64', triple: 'x86_64-unknown-linux-musl', ext: '', hostOs: 'linux', static: true },
-  { key: 'linux-aarch64', triple: 'aarch64-unknown-linux-musl', ext: '', hostOs: 'linux', static: true },
-  { key: 'windows-x86_64', triple: 'x86_64-pc-windows-msvc', ext: '.exe', hostOs: 'win32', static: false },
-  { key: 'darwin-x86_64', triple: 'x86_64-apple-darwin', ext: '', hostOs: 'darwin', static: false },
-  { key: 'darwin-aarch64', triple: 'aarch64-apple-darwin', ext: '', hostOs: 'darwin', static: false },
-];
 
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, {
@@ -134,12 +115,13 @@ function main() {
 
     const env = { ...process.env };
     env.CARGO_TARGET_DIR = TARGET_DIR;
-    const nativeLinuxArch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-    const targetLinuxArch = t.key === 'linux-aarch64' ? 'aarch64' : 'x86_64';
+    const nativeLinuxArch = { x64: 'x86_64', arm64: 'aarch64', arm: 'armv7' }[process.arch];
+    const targetLinuxArch = t.key.slice('linux-'.length);
     const needsZig = crossable && (process.platform !== 'linux' || nativeLinuxArch !== targetLinuxArch);
     if (needsZig) {
       const zig = findZig();
       if (!zig) {
+        if (explicitlyRequested) throw new Error(`${t.key} requires Zig. Run node scripts/fetch-zig.mjs or set $ZIG`);
         skipped.push({
           key: t.key,
           why: 'no C cross-compiler. Run `node scripts/fetch-zig.mjs`, or set $ZIG',
@@ -164,7 +146,10 @@ function main() {
        * Windows 使用 Path，写入 env.PATH 会新增一个空搜索路径变量，导致 cmd.exe 找不到 cargo。
        * cc-rs 使用连字符替换为下划线的 CC_<target>，rustc 使用 CARGO_TARGET_<TRIPLE>_LINKER。
        */
-      const zigTarget = t.triple.replace('unknown-linux-musl', 'linux-musl');
+      // Zig uses 'arm' plus a CPU, not Rust's 'armv7' architecture name.
+      // Zig 的 32 位 ARM 目标需要单独指定 CPU。
+      const armv7 = t.key === 'linux-armv7';
+      const zigTarget = armv7 ? ['arm-linux-musleabihf', '-mcpu=cortex_a7'] : [t.triple.replace('unknown-linux-musl', 'linux-musl')];
       const wrapperDir = join(ROOT, '.tools', 'cc');
       mkdirSync(wrapperDir, { recursive: true });
       const wrapperName = process.platform === 'win32' ? `${t.triple}-gcc.cmd` : `${t.triple}-gcc`;
@@ -174,7 +159,7 @@ function main() {
       writeArWrapper(arWrapper, zig);
 
       env[`CC_${t.triple.replace(/-/g, '_')}`] = wrapper;
-      env[`CARGO_TARGET_${t.triple.toUpperCase().replace(/-/g, '_')}_LINKER`] = wrapper;
+      env[`CARGO_TARGET_${t.triple.toUpperCase().replace(/-/g, '_')}_LINKER`] = armv7 ? 'rust-lld' : wrapper;
       // A static musl build archives objects between compiling and linking, and
       // the host `ar` cannot read foreign objects - it fails with a bare
       // "cannot open cq", because `cq` is an ar *flag* it took for a filename.
@@ -182,7 +167,9 @@ function main() {
       // 并把 ar 选项 cq 当作文件名，报出简略的“cannot open cq”。
       env[`AR_${t.triple.replace(/-/g, '_')}`] = arWrapper;
       /**
-       * `link-self-contained=no` because both sides ship a C runtime startup.
+       * ARMv7 uses Zig only for C/assembly. rust-lld uses Rust's bundled musl.
+       * ARMv7 仅用 Zig 编译 C 和汇编，由 rust-lld 链接 Rust 自带的 musl。
+       * Other Zig targets use `link-self-contained=no` because both sides ship a C runtime startup.
        *
        * The musl Rust targets bundle their own `crt1.o`/`rcrt1.o`, and Zig
        * bundles musl's. Linking both is a duplicate `_start_c` and the link
@@ -191,11 +178,11 @@ function main() {
        * 使用 link-self-contained=no：Rust 的 musl 目标和 Zig 都提供 C 运行时启动文件；
        * 同时链接会重复定义 _start_c。关闭 rustc 自带的 crt1.o/rcrt1.o，保留与 Zig 所链接 libc 匹配的版本。
        */
-      env.RUSTFLAGS = `${env.RUSTFLAGS ?? ''} -C link-self-contained=no`.trim();
+      if (!armv7) env.RUSTFLAGS = `${env.RUSTFLAGS ?? ''} -C link-self-contained=no`.trim();
     }
 
     try {
-      run('cargo', ['build', '--release', '--target', t.triple], { env });
+      run('cargo', ['build', '--locked', '--release', '--target', t.triple], { env });
     } catch (error) {
       console.error(`build failed for requested target ${t.key}`);
       process.exit(error.status || 1);
@@ -299,7 +286,7 @@ function writeWrapper(path, zig, zigTarget) {
 // 由 scripts/build-agent.mjs 自动生成，请勿修改。
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--target=') && a !== '-mfix-cortex-a53-843419');
-const r = spawnSync(${JSON.stringify(zig)}, ['cc', '-target', ${JSON.stringify(zigTarget)}, ...args], {
+const r = spawnSync(${JSON.stringify(zig)}, ['cc', '-target', ...${JSON.stringify(zigTarget)}, ...args], {
   stdio: 'inherit',
 });
 process.exit(r.status ?? 1);

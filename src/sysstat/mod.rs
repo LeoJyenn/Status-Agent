@@ -116,6 +116,7 @@ impl Sampler {
         // CPU 使用率 / CPU usage
         let cpu_usage = self.sys.global_cpu_info().cpu_usage() as f64;
         let cpu_usage = crate::util::round2(cpu_usage);
+        crate::keepalive::observe(cpu_usage, self.sys.cpus().len());
 
         // ==== Memory ====
         // 内存 / Memory
