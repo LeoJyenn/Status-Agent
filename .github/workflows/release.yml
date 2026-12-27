@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, for example v0.3.5'
+        required: true
+        default: 'v0.3.5'
 
 permissions:
   contents: write
@@ -19,7 +24,7 @@ jobs:
         include:
           - os: ubuntu-latest
             family: linux
-          - os: macos-14
+          - os: macos-15
             family: darwin
           - os: windows-latest
             family: windows
@@ -31,15 +36,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc
-
-      - name: Install dependencies
-        run: npm ci
 
       - name: Fetch Zig for Linux cross-build
         if: matrix.family == 'linux'
@@ -58,7 +59,7 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -79,15 +80,15 @@ jobs:
 
       - name: Generate release manifest
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF_NAME: ${{ inputs.tag || github.ref_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/release-manifest.mjs dist
 
       - name: Publish release and assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Status-Agent ${{ github.ref_name }}
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Status-Agent ${{ inputs.tag || github.ref_name }}
           generate_release_notes: true
           files: |
             dist/status-agent-*
