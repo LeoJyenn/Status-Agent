@@ -42,6 +42,12 @@ jobs:
         with:
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc
 
+      - name: Install musl toolchain for Linux
+        if: matrix.family == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
       - name: Fetch Zig for Linux cross-build
         if: matrix.family == 'linux'
         run: node scripts/fetch-zig.mjs
