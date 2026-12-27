@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag, for example v0.3.5'
+        description: 'Release tag, for example v0.3.6'
         required: true
-        default: 'v0.3.5'
+        default: 'v0.3.6'
 
 permissions:
   contents: write
@@ -40,13 +40,13 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl,x86_64-apple-darwin,aarch64-apple-darwin,x86_64-pc-windows-msvc,armv7-unknown-linux-musleabihf
 
       - name: Install musl toolchain for Linux
         if: matrix.family == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools
+          sudo apt-get install -y musl-tools qemu-user
 
       - name: Fetch Zig for Linux cross-build
         if: matrix.family == 'linux'
@@ -54,6 +54,14 @@ jobs:
 
       - name: Build native platform artifacts
         run: node scripts/build-agent.mjs --current
+
+      - name: Smoke test Linux artifacts
+        if: matrix.family == 'linux'
+        run: |
+          set -euo pipefail
+          ./dist/status-agent-*-linux-x86_64 --help
+          qemu-aarch64 ./dist/status-agent-*-linux-arm64 --help
+          qemu-arm ./dist/status-agent-*-linux-armv7 --help
 
       - name: Upload platform artifacts
         uses: actions/upload-artifact@v4
@@ -89,6 +97,9 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/release-manifest.mjs dist
+
+      - name: Validate manifest
+        run: node scripts/validate-agent-manifest.mjs dist/manifest.json
 
       - name: Publish release and assets
         uses: softprops/action-gh-release@v2
