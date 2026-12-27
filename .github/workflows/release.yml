@@ -86,7 +86,7 @@ jobs:
 
       - name: Generate release manifest
         env:
-          GITHUB_REF_NAME: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: node scripts/release-manifest.mjs dist
 
