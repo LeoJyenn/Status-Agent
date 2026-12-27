@@ -8,6 +8,7 @@ mod integration_tests;
 mod http_tests;
 mod middleware;
 mod transport;
+mod uninstall;
 mod websocket;
 
 use std::{
@@ -220,9 +221,21 @@ async fn run_control_with_state(mut cfg: Config, signals: mpsc::Sender<Signal>, 
     // Upload command receipts independently; the main loop handles exit requests.
     uploads.spawn(upload_loop(
         control_client.clone(),
-        commands_url,
+        commands_url.clone(),
         command_rx,
     ));
+    // Some installers start the service just before saving install.json.
+    // Publish the new capability once registration has finished.
+    if cfg.allow_commands && !crate::management::uninstall::remote::available(&cfg) {
+        let signal = signals.clone();
+        let local = cfg.clone();
+        uploads.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            if crate::management::uninstall::remote::available(&local) {
+                let _ = signal.send(Signal::ReReport).await;
+            }
+        });
+    }
     let mut polling = Retry::new(POLL_INTERVAL, Duration::from_secs(300));
     let mut config_retry = Retry::new(POLL_INTERVAL, Duration::from_secs(300));
     let mut idle_backoff = IdleBackoff::default();
@@ -307,7 +320,13 @@ async fn run_control_with_state(mut cfg: Config, signals: mpsc::Sender<Signal>, 
                     continue;
                 }
             };
-            let command_count = if cfg.allow_commands { commands::decode_commands(&bytes).len() } else { 0 };
+            let commands = if cfg.allow_commands { commands::decode_commands(&bytes) } else { Vec::new() };
+            if let Some(command) = commands.iter().find(|c| c.action == Action::Uninstall) {
+                uninstall::run(&cfg, command, &control_client, &commands_url, &command_tx, &signals).await;
+                next_poll = TokioInstant::now() + idle_backoff.next_interval(true);
+                continue;
+            }
+            let command_count = commands.len();
             let active = !valid.is_empty() || command_count > 0 || config_changed;
             next_poll = TokioInstant::now() + if shared.snapshot().direct_supported() && command_count == 0 {
                 MAX_IDLE_POLL_INTERVAL
@@ -379,6 +398,8 @@ async fn run_command(
             }
         }
         Action::Upgrade => run_update(command, cfg).await,
+        // Only the serial control loop may accept an uninstall.
+        Action::Uninstall => (fail(command, "uninstall refused outside control loop"), false),
         Action::CheckUpdate => (run_check(command).await, false),
     };
     if !ends_process {

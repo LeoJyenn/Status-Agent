@@ -53,8 +53,14 @@ async fn cancellable<T: Send + 'static>(
     tokio::task::spawn_blocking(move || work(&budget)).await.context("update worker failed")?
 }
 
+// Background updates and remote uninstall must never mutate the same installation concurrently.
+pub(crate) static INSTALLATION_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub async fn update_running(cfg: crate::config::Config) -> Result<UpdateResult> {
-    cancellable(move |budget| update_running_with_budget(&cfg, budget)).await
+    cancellable(move |budget| {
+        let _guard = INSTALLATION_LOCK.try_lock().context("installation busy")?;
+        update_running_with_budget(&cfg, budget)
+    }).await
 }
 
 pub async fn check_async() -> Result<UpdateCheck> {

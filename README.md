@@ -180,7 +180,9 @@ Seven values can be synchronized: `sample_interval_secs`, `report_interval_secs`
 
 Explicit CLI flags and environment variables still win over remote values. If they conflict, the Agent rejects the whole version, keeps its running configuration, and reports the conflicting fields. Change the service arguments or environment, restart, and then re-check the remote configuration.
 
-Actions are `re_report`, `check_update`, `restart` and `upgrade`. `restart` and `upgrade` only run in supervised installations that report `service_tier: A`; manual installs refuse them because a failed restart would leave the machine unable to report. Arbitrary shell execution is not supported.
+The console queues `re_report`, `restart`, `upgrade`, and (single machine only) `uninstall`. Update checks run in the console; the legacy `check_update` action is still recognized by the Agent. `restart` and `upgrade` only run in supervised installations that report `service_tier: A`; manual installs refuse them because a failed restart would leave the machine unable to report. Arbitrary shell execution is not supported.
+
+Remote removal requires verified HTTPS/WSS, enabled commands, a matching installation record and ownership markers. Remove Docker deployments from the host. Systemd requires `systemd-run`. If `uninstall_v1` is absent, check the installation, permissions and connection, then request a new report. Only a fresh acknowledgement for the current lease allows cleanup to start. Acceptance does not prove completion; if the response is lost the Agent will not proceed on that receipt. The machine and history are retained. Pause the machine or rotate its token separately if retiring it.
 
 A saved remote version is not proof it was applied. Wait for the Agent report that confirms it, and check the command record and receipt.
 

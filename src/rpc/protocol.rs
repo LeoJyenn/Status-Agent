@@ -37,6 +37,9 @@ pub fn build_basic_report(
         "telemetry_config_v1",
     ];
     if cfg.allow_commands { capabilities.push("cpu_keepalive_v1"); }
+    if crate::management::uninstall::remote::available(cfg) {
+        capabilities.push("uninstall_v1");
+    }
     if cfg.allow_probes && crate::probe_network::supports_icmp() {
         capabilities.push("probe_icmp");
     }

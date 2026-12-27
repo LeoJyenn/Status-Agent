@@ -18,6 +18,11 @@ fn refresh_kind() -> ProcessRefreshKind {
 
 #[cfg(unix)]
 fn owns_process(executable: &Path, config: &Path, process: &Process) -> Result<bool> {
+    // sysinfo also enumerates Linux threads. Signalling our own worker TID
+    // would terminate this process before the manual/cron cleanup completes.
+    if process.thread_kind().is_some() {
+        return Ok(false);
+    }
     let Some(path) = process.exe() else {
         return Ok(false);
     };

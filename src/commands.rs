@@ -30,6 +30,7 @@ pub enum Action {
     Restart,
     ReReport,
     CheckUpdate,
+    Uninstall,
 }
 
 #[derive(Debug, Clone, Deserialize)]

@@ -1,6 +1,7 @@
 use super::{Installation, Scope};
 #[cfg(any(unix, test))]
 mod processes;
+pub(crate) mod remote;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
     fs,
@@ -58,23 +59,27 @@ pub fn execute(config: &Path, options: Options) -> Result<()> {
     }
     check_privileges(&installation)?;
     confirm(&installation, options.yes)?;
+    remove_installation(&installation, &plan)
+}
+
+fn remove_installation(installation: &Installation, plan: &Plan) -> Result<()> {
 
     #[cfg(unix)]
     if matches!(plan.service, Service::Manual | Service::Cron(_)) {
-        processes::stop(&installation)?;
+        processes::stop(installation)?;
     }
 
     // The wrapper invokes this binary, so it has to go before the files it
     // points at disappear.
     // 包装器会调用本程序，必须在它指向的文件删除前注销。
-    unregister_command(&installation)?;
+    unregister_command(installation)?;
 
     // Stopping a supervised service terminates this process, and Windows
     // cannot delete the running binary. Both cases finish in a detached helper.
     // 停止受管理的服务会终止当前进程，Windows 也无法删除运行中的程序，
     // 这两种情况交给脱离的辅助脚本完成。
-    if needs_handoff(&installation, &plan.service) {
-        return handoff(&installation, &plan);
+    if needs_handoff(installation, &plan.service) {
+        return handoff(installation, plan, false);
     }
 
     #[cfg(windows)]
@@ -85,7 +90,7 @@ pub fn execute(config: &Path, options: Options) -> Result<()> {
             .status().context("cannot stop installed Agent processes")?;
         ensure!(status.success(), "installed Agent processes could not be stopped");
     }
-    apply(&plan)?;
+    apply(plan)?;
     println!("Agent uninstalled.");
     Ok(())
 }
@@ -347,7 +352,7 @@ fn quote(value: &str) -> String {
 
 /// 生成脱离当前进程的清理脚本，等本进程退出后完成删除。
 /// Build a detached cleanup script that finishes after this process exits.
-fn handoff(installation: &Installation, plan: &Plan) -> Result<()> {
+fn handoff(installation: &Installation, plan: &Plan, remote_systemd: bool) -> Result<()> {
     let directory = installation
         .config
         .parent()
@@ -394,7 +399,19 @@ fn handoff(installation: &Installation, plan: &Plan) -> Result<()> {
                 installation.service_name
             );
         }
-        let mut child = spawn_helper(&script, &ready)?;
+        // An Agent service uses ProtectSystem=strict and dies with its cgroup.
+        // Start the owned cleanup helper in a separate transient unit *before*
+        // exiting. A scope would still inherit the read-only mount namespace.
+        #[cfg(not(windows))]
+        let mut child = if remote_systemd {
+            let mut runner = Command::new("systemd-run");
+            if installation.scope == Scope::User { runner.arg("--user"); }
+            runner.args(["--quiet", "--wait", "/bin/sh"]).arg(&script).arg("managed")
+                .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null()).spawn().context("cannot start systemd cleanup unit")?
+        } else { spawn_helper(&script, &ready)? };
+        #[cfg(windows)]
+        let mut child = { debug_assert!(!remote_systemd); spawn_helper(&script, &ready)? };
         let started = std::time::Instant::now();
         loop {
             match fs::read_to_string(&ready) {
@@ -504,6 +521,12 @@ fn posix_script(installation: &Installation, plan: &Plan, ready: &Path) -> Resul
         );
     }
     let mut out = String::from("#!/bin/sh\nset -u\n");
+    if installation.registration.is_some() && matches!(plan.service, Service::Supervisor("systemd")) {
+        out.push_str(&format!(
+            "if [ \"${{1:-}}\" = managed ]; then {} command unregister --config {} || exit 1; fi\n",
+            quote(&installation.executable.to_string_lossy()), quote(&installation.config.to_string_lossy())
+        ));
+    }
     out.push_str(&format!(
         "exec >>{} 2>&1\n",
         quote(&helper_log(installation).to_string_lossy())
@@ -541,7 +564,7 @@ fn posix_script(installation: &Installation, plan: &Plan, ready: &Path) -> Resul
                     "systemd-run"
                 };
                 out.push_str(&format!(
-                    "if command -v systemd-run >/dev/null 2>&1 && [ -z \"${{STATUS_UNINSTALL_DETACHED:-}}\" ]; then\n  STATUS_UNINSTALL_DETACHED=1 exec {runner} --quiet --collect --unit=status-uninstall-$$ --scope sh \"$0\"\nfi\nsystemctl{user} disable --now {name} >/dev/null 2>&1 || true\n"
+                    "if [ \"${{1:-}}\" != managed ] && command -v systemd-run >/dev/null 2>&1 && [ -z \"${{STATUS_UNINSTALL_DETACHED:-}}\" ]; then\n  STATUS_UNINSTALL_DETACHED=1 exec {runner} --quiet --collect --unit=status-uninstall-$$ --scope sh \"$0\"\nfi\nsystemctl{user} disable --now {name} >/dev/null 2>&1 || true\n"
                 ));
                 let unit = if installation.scope == Scope::User {
                     user_unit_path(&installation.service_name)?
